@@ -124,6 +124,7 @@ pub async fn run_supervisor() -> io::Result<()> {
         result = lock_file(&path) => result?,
         _ = &mut closed_rx => return Ok(()),
     };
+    let mut scratch = None;
     let startup = async {
         if closed_rx.try_recv().is_ok() {
             return Err(io::Error::other("Owning session exited during startup"));
@@ -154,7 +155,10 @@ pub async fn run_supervisor() -> io::Result<()> {
                     "millie: loading the model server; log: {}",
                     super::server_log_path().display()
                 );
-                let mut child = super::spawn_server(&config)?;
+                if config.millie2.is_some() {
+                    scratch = Some(super::millie2::Scratch::create(config.port)?);
+                }
+                let mut child = super::spawn_server(&config, scratch.as_ref())?;
                 let base_url = config.base_url();
                 let readiness = tokio::select! {
                     result = super::wait_until_healthy(&base_url, &mut child) => result,
@@ -214,6 +218,35 @@ pub async fn run_supervisor() -> io::Result<()> {
 }
 
 async fn validate_model(config: &LlamaCppLaunchConfig) -> io::Result<()> {
+    if let Some(quant) = config.millie2 {
+        let props = server_props(&config.base_url()).await?;
+        let (alias, digest) = match quant {
+            super::Millie2Quant::Q3 => (
+                "millie-2-q3",
+                "d118fb9305bb2df61731511452f3977bf3af1f7ceb4c533df55bf066aa65d2cd",
+            ),
+            super::Millie2Quant::Ternary => (
+                "millie-2-ternary",
+                "1443c0b954df06e3ae77f13c38f34e32a7533448c1cfc7ee97ce63ee7d055377",
+            ),
+        };
+        if props["model_alias"] != alias || props["model_sha256"] != digest {
+            return Err(io::Error::other(format!(
+                "The server on port {} does not report the release weights for {alias}.",
+                config.port
+            )));
+        }
+        let available = props
+            .pointer("/default_generation_settings/n_ctx")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+        if available < u64::from(config.ctx_size.unwrap_or(32768)) {
+            return Err(io::Error::other(
+                "The running Millie Runtime server has a smaller context than requested.",
+            ));
+        }
+        return Ok(());
+    }
     validate_model_path(
         &config.base_url(),
         &config.model_path,
@@ -222,8 +255,8 @@ async fn validate_model(config: &LlamaCppLaunchConfig) -> io::Result<()> {
     .await
 }
 
-async fn validate_model_path(base_url: &str, model_path: &Path, vision: bool) -> io::Result<()> {
-    let props: serde_json::Value = reqwest::Client::builder()
+async fn server_props(base_url: &str) -> io::Result<serde_json::Value> {
+    reqwest::Client::builder()
         .timeout(super::HEALTH_CHECK_TIMEOUT)
         .build()
         .map_err(io::Error::other)?
@@ -234,7 +267,11 @@ async fn validate_model_path(base_url: &str, model_path: &Path, vision: bool) ->
         .map_err(io::Error::other)?
         .json()
         .await
-        .map_err(io::Error::other)?;
+        .map_err(io::Error::other)
+}
+
+async fn validate_model_path(base_url: &str, model_path: &Path, vision: bool) -> io::Result<()> {
+    let props = server_props(base_url).await?;
     let actual_vision = props
         .pointer("/modalities/vision")
         .and_then(serde_json::Value::as_bool)

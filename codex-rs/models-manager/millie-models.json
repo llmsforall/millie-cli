@@ -179,6 +179,54 @@
       "experimental_supported_tools": [],
       "supports_search_tool": true,
       "supports_reasoning_summaries": true
+    },
+    {
+      "slug": "millie-2-q3",
+      "display_name": "Millie 2 Q3",
+      "description": "Q3 text model served by Millie Runtime.",
+      "input_modalities": ["text"],
+      "truncation_policy": {"mode": "tokens", "limit": 10000},
+      "context_window": 32768,
+      "max_context_window": 1000000,
+      "supported_reasoning_levels": [
+        {"effort": "low", "description": "Faster responses with lighter reasoning"},
+        {"effort": "medium", "description": "More reasoning for complex tasks"}
+      ],
+      "default_reasoning_level": "low",
+      "shell_type": "shell_command",
+      "visibility": "list",
+      "supported_in_api": true,
+      "priority": 0,
+      "base_instructions": "",
+      "model_messages": {"instructions_template": null, "instructions_variables": null},
+      "supports_parallel_tool_calls": false,
+      "supports_reasoning_summaries": false,
+      "support_verbosity": false,
+      "experimental_supported_tools": []
+    },
+    {
+      "slug": "millie-2-ternary",
+      "display_name": "Millie 2 Ternary",
+      "description": "Ternary text model served by Millie Runtime.",
+      "input_modalities": ["text"],
+      "truncation_policy": {"mode": "tokens", "limit": 10000},
+      "context_window": 32768,
+      "max_context_window": 1000000,
+      "supported_reasoning_levels": [
+        {"effort": "low", "description": "Faster responses with lighter reasoning"},
+        {"effort": "medium", "description": "More reasoning for complex tasks"}
+      ],
+      "default_reasoning_level": "low",
+      "shell_type": "shell_command",
+      "visibility": "list",
+      "supported_in_api": true,
+      "priority": 0,
+      "base_instructions": "",
+      "model_messages": {"instructions_template": null, "instructions_variables": null},
+      "supports_parallel_tool_calls": false,
+      "supports_reasoning_summaries": false,
+      "support_verbosity": false,
+      "experimental_supported_tools": []
     }
   ],
   "downloads": {

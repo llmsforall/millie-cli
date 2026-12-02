@@ -8,6 +8,8 @@
 
 mod download_range;
 mod lifecycle;
+mod millie2;
+pub use millie2::Millie2Quant;
 pub mod model_updates;
 pub use lifecycle::SUPERVISOR_ARG;
 pub use lifecycle::run_supervisor;
@@ -304,6 +306,7 @@ fn startup_timeout() -> Duration {
 #[derive(Debug, Clone)]
 pub struct LlamaCppLaunchConfig {
     pub model_path: PathBuf,
+    millie2: Option<Millie2Quant>,
     pub port: u16,
     /// GPU indices for `CUDA_VISIBLE_DEVICES`. Empty means CPU-only.
     pub gpu: Vec<u32>,
@@ -389,22 +392,29 @@ impl LlamaCppLaunchConfig {
 
         // Explicit config first; then the llama-server shipped next to the
         // millie executable (release bundles); then PATH.
-        let server_bin = std::env::var(ENV_SERVER_BIN)
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-            .map(PathBuf::from)
-            .or_else(|| {
-                let sibling = std::env::current_exe()
-                    .ok()?
-                    .parent()?
-                    .join(format!("llama-server{}", std::env::consts::EXE_SUFFIX));
-                sibling.is_file().then_some(sibling)
-            })
-            .unwrap_or_else(|| PathBuf::from("llama-server"));
+        let millie2 = Millie2Quant::from_env();
+        let server_bin = if millie2.is_some() {
+            Millie2Quant::launcher()
+                .ok_or_else(|| io::Error::other("Cannot locate the Millie 2 server"))?
+        } else {
+            std::env::var(ENV_SERVER_BIN)
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from)
+                .or_else(|| {
+                    let sibling = std::env::current_exe()
+                        .ok()?
+                        .parent()?
+                        .join(format!("llama-server{}", std::env::consts::EXE_SUFFIX));
+                    sibling.is_file().then_some(sibling)
+                })
+                .unwrap_or_else(|| PathBuf::from("llama-server"))
+        };
 
         let opt_env = |key: &str| std::env::var(key).ok().filter(|v| !v.trim().is_empty());
         Ok(Self {
             model_path,
+            millie2,
             port,
             gpu,
             gpu_explicit,
@@ -434,6 +444,7 @@ impl LlamaCppLaunchConfig {
     /// when prompt caching cannot be set up (no cache base resolvable).
     fn prompt_cache(&self) -> Option<(PathBuf, String)> {
         use sha2::Digest;
+
         // Base dir: exported by the CLI layer (MILLIE_HOME/kvcache), else
         // derived next to the model file.
         let base = std::env::var(ENV_CACHE_BASE)
@@ -477,6 +488,11 @@ impl LlamaCppLaunchConfig {
 /// depends on this crate for the raw-completions transport.
 pub async fn ensure_oss_ready() -> io::Result<()> {
     let launch_config = LlamaCppLaunchConfig::from_env()?;
+    if launch_config.millie2.is_some() {
+        // The runtime owns prefix caching and validates the release model on attachment.
+        lifecycle::connect(&launch_config).await?;
+        return Ok(());
+    }
     check_running_model(
         &launch_config.model_path,
         launch_config.vision != Some(false) && launch_config.mmproj_path.is_some(),
@@ -809,7 +825,10 @@ async fn is_server_healthy(base_url: &str) -> bool {
         .is_ok_and(|resp| resp.status().is_success())
 }
 
-fn spawn_server(launch_config: &LlamaCppLaunchConfig) -> io::Result<tokio::process::Child> {
+fn spawn_server(
+    launch_config: &LlamaCppLaunchConfig,
+    scratch: Option<&millie2::Scratch>,
+) -> io::Result<tokio::process::Child> {
     if !launch_config.model_path.exists() {
         return Err(io::Error::other(format!(
             "llama.cpp model path does not exist: {}",
@@ -817,6 +836,17 @@ fn spawn_server(launch_config: &LlamaCppLaunchConfig) -> io::Result<tokio::proce
         )));
     }
 
+    let cmd = if let Some(quant) = launch_config.millie2 {
+        let scratch =
+            scratch.ok_or_else(|| io::Error::other("Missing Millie 2 scratch directory"))?;
+        quant.command(launch_config, scratch.path())?
+    } else {
+        legacy_server_command(launch_config)?
+    };
+    spawn_logged_server(cmd)
+}
+
+fn legacy_server_command(launch_config: &LlamaCppLaunchConfig) -> io::Result<Command> {
     let mut cmd = Command::new(&launch_config.server_bin);
     // Pin the server's media marker so the raw-completions transport can
     // render matching markers into its prompts (the server randomizes the
@@ -1034,6 +1064,10 @@ fn spawn_server(launch_config: &LlamaCppLaunchConfig) -> io::Result<tokio::proce
         }
     }
 
+    Ok(cmd)
+}
+
+fn spawn_logged_server(mut cmd: Command) -> io::Result<tokio::process::Child> {
     // The supervisor owns this child and handles owner-pipe closure. Keep its
     // output separate from the supervisor's readiness protocol.
     cmd.stdin(Stdio::null());
@@ -1061,12 +1095,7 @@ fn spawn_server(launch_config: &LlamaCppLaunchConfig) -> io::Result<tokio::proce
     }
     cmd.kill_on_drop(true);
 
-    tracing::info!(
-        "launching llama-server: model={} port={} gpu={:?}",
-        launch_config.model_path.display(),
-        launch_config.port,
-        launch_config.gpu
-    );
+    tracing::info!(server = ?cmd.as_std().get_program(), "launching local model server");
 
     // Startup failures and owner exit terminate and reap this child.
     cmd.spawn()

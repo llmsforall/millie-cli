@@ -4,16 +4,47 @@ Millie is a coding agent that runs entirely on your own computer. It drives a
 local language model, reads and edits your code, runs commands, and iterates
 until the job is done. There is no account to create and no API key to paste:
 the model is the open-weight [Millie](https://huggingface.co/llmsforall) model,
-served by a bundled copy of [llama.cpp](https://github.com/llmsforall/llama.cpp).
+served locally by the runtime included in the CLI bundle.
 Nothing leaves your machine unless you configure it to.
 
-**[Install and start](#install-and-start)** · **[Hardware support](#hardware-support)**
+**[Run Millie 2](#run-millie-2)** · **[Install and start](#install-and-start)** · **[Hardware support](#hardware-support)**
+
+## Run Millie 2
+
+Install the CLI bundle and Python 3.9 or newer. Millie 2 runs on Apple Silicon with macOS 26 or newer, and on Linux x86-64 with a Vulkan GPU supporting 32-lane subgroups. The bundled Millie 2 Linux server needs glibc 2.34+ and libstdc++ with GLIBCXX_3.4.30 (for example, Ubuntu 22.04 with current updates or Debian 12). The CLI starts the bundled [Millie Runtime 0.2.0](https://github.com/llmsforall/millie-runtime/releases/tag/v0.2.0) server for your session.
+
+Download the complete [Q3](https://huggingface.co/llmsforall/Millie-2-Q3) or [Ternary](https://huggingface.co/llmsforall/Millie-2-Ternary) directory, including the matching MTP head. For example, with the Hugging Face CLI installed:
+
+```sh
+hf download llmsforall/Millie-2-Q3 --local-dir "$HOME/.millie/models/millie-2-q3"
+millie --model millie-2-q3
+```
+
+For Ternary, substitute `llmsforall/Millie-2-Ternary` and `millie-2-ternary`. If you already have the model elsewhere, point to its GGUF in place:
+
+```sh
+millie --model millie-2-q3 --llama-model-path "/path/to/Millie-2-Q3/Millie-2-Q3.gguf"
+```
+
+The Mac server uses streamed attention by default. Linux uses the Vulkan release settings with disk-backed experts and the model's MTP head. For custom streaming, GPU memory, or YaRN settings, launch the [standalone runtime](https://github.com/llmsforall/millie-runtime) and connect through the CLI's external chat provider:
+
+```toml
+model_provider = "vllm"
+model = "millie-2-q3"
+model_context_window = 32768
+
+[vllm]
+base_url = "http://127.0.0.1:28297/v1"
+served_model = "millie-2-q3"
+```
+
+Use the served model's slug in both fields, and set the context window to your server's configured limit.
 
 ## Hardware support
 
 Millie runs on Apple Silicon Macs and Linux PCs. The Linux release supports
 **NVIDIA and AMD GPUs through Vulkan** with a compatible installed driver.
-The model does not have to fit entirely in VRAM: hybrid profiles keep expert
+For the Millie 1 series, the model does not have to fit entirely in VRAM: hybrid profiles keep expert
 weights in system RAM and split work between CPU and GPU. CPU-only operation
 is also available.
 
@@ -71,7 +102,7 @@ The line above activates it in the terminal that was already open.
 millie --version
 ```
 
-You should see a version such as `millie 0.1.0`.
+You should see a version such as `millie 0.2.0`.
 
 **4. Go to the folder you want Millie to work on.** Replace the example path
 with your folder's path. Keep the quotes, especially if the path has spaces.
@@ -126,7 +157,7 @@ The line above activates it in the terminal that was already open.
 millie --version
 ```
 
-You should see a version such as `millie 0.1.0`.
+You should see a version such as `millie 0.2.0`.
 
 **4. Go to the folder you want Millie to work on.** Replace the example path
 with your folder's path. Keep the quotes, especially if the path has spaces.

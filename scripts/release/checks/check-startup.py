@@ -39,6 +39,8 @@ def fake_server():
         def do_GET(self):
             self.send_response(503 if self.path == '/health' and time.monotonic() - start < delay else 200)
             body = json.dumps({'model_path': args.model, 'modalities': {'vision': bool(args.mmproj)}, 'default_generation_settings': {'n_ctx': 32768}}).encode()
+            if 'TEST_RUNTIME_PROPS' in os.environ:
+                body = os.environ['TEST_RUNTIME_PROPS'].encode()
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -204,8 +206,42 @@ def main(binary):
             external.wait(timeout=5)
             print('PASS: independently launched server remains independently owned')
 
+            props = {
+                'model_alias': 'millie-2-q3',
+                'model_sha256': 'd118fb9305bb2df61731511452f3977bf3af1f7ceb4c533df55bf066aa65d2cd',
+                'default_generation_settings': {'n_ctx': 32768},
+            }
+            for reported, expected in [
+                (props, {'owned': False}),
+                ({**props, 'model_sha256': '0' * 64}, 'release weights'),
+                ({**props, 'model_alias': 'millie-2-ternary'}, 'release weights'),
+                ({**props, 'default_generation_settings': {'n_ctx': 8192}}, 'smaller context'),
+            ]:
+                external = subprocess.Popen(
+                    [str(launcher), '--port', str(port)],
+                    env=dict(env, TEST_RUNTIME_PROPS=json.dumps(reported), TEST_LOAD_DELAY='0'),
+                    stderr=logs,
+                )
+                processes.append(external)
+                deadline = time.monotonic() + 5
+                while not listening(port) and time.monotonic() < deadline:
+                    time.sleep(.05)
+                assert listening(port)
+                attached = launch(MILLIE_INTERNAL_RUNTIME_QUANT='q3', MILLIE_LLAMACPP_CTX_SIZE='32768')
+                result = read_ready(attached)
+                if isinstance(expected, str):
+                    assert expected in result.get('error', ''), result
+                else:
+                    assert result == expected, result
+                attached.stdin.close()
+                attached.wait(timeout=5)
+                assert external.poll() is None
+                external.terminate()
+                external.wait(timeout=5)
+            print('PASS: Millie Runtime attachment checks model alias, release digest, and context')
+
             # Exercise ordinary CLI startup as well as the supervisor protocol.
-            catalog_path = (Path(sys.argv[2]) if len(sys.argv)>2 else Path(__file__).resolve().parent / 'millie-cli') / 'codex-rs/models-manager/millie-models.json'
+            catalog_path = (Path(sys.argv[2]) if len(sys.argv)>2 else Path(__file__).resolve().parents[3]) / 'codex-rs/models-manager/millie-models.json'
             catalog = json.loads(catalog_path.read_text())
             (root / 'millie-models.json').write_text(json.dumps(catalog))
             choices = list(catalog['downloads'])[:2]

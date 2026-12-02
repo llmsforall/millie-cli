@@ -69,7 +69,39 @@ pub async fn ensure_oss_provider_ready(
                     )));
                 }
             }
-            prepare_llamacpp_download_env(config).await?;
+            if let Some(quant) = config
+                .model
+                .as_deref()
+                .and_then(codex_llamacpp::Millie2Quant::from_slug)
+            {
+                if std::env::var("MILLIE_LLAMACPP_TRANSPORT").as_deref() == Ok("raw") {
+                    return Err(std::io::Error::other(
+                        "Millie 2 requires the chat transport.",
+                    ));
+                }
+                if codex_llamacpp::parse_vision_setting(
+                    std::env::var("MILLIE_LLAMACPP_VISION").ok().as_deref(),
+                ) == Some(true)
+                {
+                    return Err(std::io::Error::other(
+                        "Millie 2 local serving supports text input. Remove the vision override.",
+                    ));
+                }
+                let model_path = std::env::var_os("MILLIE_LLAMACPP_MODEL_PATH")
+                    .filter(|value| !value.is_empty())
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(|| {
+                        config
+                            .codex_home
+                            .join("models")
+                            .join(config.model.as_deref().unwrap_or_default())
+                            .join(quant.model_filename())
+                            .to_path_buf()
+                    });
+                quant.configure_launch(&model_path, config.model_context_window)?;
+            } else {
+                prepare_llamacpp_download_env(config).await?;
+            }
             codex_llamacpp::ensure_oss_ready()
                 .await
                 .map_err(|e| std::io::Error::other(format!("llama.cpp setup failed: {e}")))?;
@@ -395,7 +427,18 @@ fn choose_model_interactively(
 
     let entries: Vec<_> = models
         .iter()
-        .filter_map(|m| downloads.get(&m.slug).map(|d| (m, d)))
+        .filter_map(|model| {
+            if let Some(download) = downloads.get(&model.slug) {
+                return Some((model, Some(download)));
+            }
+            let can_launch_millie2 = cfg!(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "linux", target_arch = "x86_64")
+            )) && codex_llamacpp::Millie2Quant::from_slug(&model.slug)
+                .is_some()
+                && codex_llamacpp::Millie2Quant::launcher().is_some_and(|path| path.is_file());
+            can_launch_millie2.then_some((model, None))
+        })
         .collect();
     if entries.is_empty() {
         return Err(std::io::Error::other(
@@ -413,6 +456,14 @@ fn choose_model_interactively(
     let mut default_index: Option<usize> = None;
     let mut any_fits = false;
     for (i, (model, download)) in entries.iter().enumerate() {
+        let Some(download) = download else {
+            eprintln!(
+                "  [{}] {} -- local Millie 2 model directory",
+                i + 1,
+                model.display_name
+            );
+            continue;
+        };
         let fits = codex_models_manager::catalog::model_fits(download, mem);
         if fits == Some(true) {
             any_fits = true;
@@ -541,6 +592,8 @@ fn apply_model_sampling_for_config(config: &Config) -> std::io::Result<()> {
     let slug = config.model.clone().unwrap_or_default();
     if let Some(download) = downloads.get(&slug) {
         apply_model_sampling(download)?;
+    } else if codex_llamacpp::Millie2Quant::from_slug(&slug).is_some() {
+        codex_llamacpp::Millie2Quant::configure_sampling();
     }
     Ok(())
 }

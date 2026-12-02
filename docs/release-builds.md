@@ -22,7 +22,7 @@ its locked dependencies on the first build.
 From the `millie-cli` checkout:
 
 ```sh
-JOBS=8 VERSION=0.1.0 bash scripts/release/build-macos.sh
+MILLIE_RUNTIME_DIR=/path/to/millie-runtime-0.2.0-macos-arm64 JOBS=8 VERSION=0.2.0 bash scripts/release/build-macos.sh
 ```
 
 The script builds the sibling `../llama.cpp` checkout with Metal and embedded
@@ -50,16 +50,31 @@ Build directories and `dist/` are ignored by Git. The OpenSSL helper caches its
 source under `.release-build/openssl`; `MILLIE_OPENSSL_ARCHIVE` can point to a
 previously downloaded crate, which is checked against the same pinned digest.
 
-Outputs for version 0.1.0:
+Outputs for version 0.2.0:
 
-- `dist/millie-0.1.0-macos-arm64/`
-- `dist/millie-0.1.0-macos-arm64.tar.gz`
+- `dist/millie-0.2.0-macos-arm64/`
+- `dist/millie-0.2.0-macos-arm64.tar.gz`
 - `dist/SHA256SUMS`
 
 This script does not Developer-ID sign or notarize. Apply release signing and
 notarization to the completed executables before creating the public archive.
 Recreate the archive and checksum from those signed files; exclude macOS
 extended attributes and AppleDouble sidecars as the script does.
+
+### Bundling and testing Millie 2 on macOS and Linux
+
+Use the released Millie Runtime 0.2.0 archive for the target platform. Verify its checksum and extract it. The macOS builder takes this directory in `MILLIE_RUNTIME_DIR`. For a Linux build, run `bash scripts/release/stage-runtime.sh /path/to/extracted-runtime /path/to/cli-bundle` after staging the legacy server and the CLI. This includes the release launcher, server, libraries, tokenizer exporter, hardware-specific assets and licenses.
+
+Run real-model checks with the staged CLI and local release GGUFs. Keep each
+Millie 2 GGUF next to its release tokenizer and chat template.
+
+```sh
+python3 scripts/release/checks/check-runtime-models.py /path/to/staged/bin/millie --resume \
+  --model millie-35B-A3B-11GB "$MILLIE_1_GGUF" \
+  --model millie-35B-A3B-11GB "$MILLIE_1_1_GGUF" \
+  --model millie-2-q3 "$Q3_GGUF" \
+  --model millie-2-ternary "$TERNARY_GGUF"
+```
 
 ## Linux release build reference
 
@@ -161,9 +176,4 @@ or documentation page does not require rebuilding otherwise unchanged binaries.
 
 ## GitHub release placement
 
-Attach both platform archives and one combined `SHA256SUMS` to a release in
-`llmsforall/millie-cli`. For version 0.1.0 the installer expects tag `v0.1.0`
-and assets `millie-0.1.0-macos-arm64.tar.gz` and
-`millie-0.1.0-linux-x86_64.tar.gz`. Tag the corresponding runtime source too;
-a separate runtime binary release is optional. Generate the combined checksums
-after final signing/packaging. Keep build workspaces and local validation logs out of source and release assets.
+Attach both platform archives and one combined `SHA256SUMS` to the `v0.2.0` release in `llmsforall/millie-cli`. The installer expects `millie-0.2.0-macos-arm64.tar.gz` and `millie-0.2.0-linux-x86_64.tar.gz`. Generate the combined checksums after signing and packaging.

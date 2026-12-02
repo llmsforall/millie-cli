@@ -965,7 +965,16 @@ fn bundled_catalog_is_millie_only() {
     let prompt = crate::system_prompt::resolve_system_prompt_for_tests(std::path::Path::new("/nonexistent-millie-home"));
     let models = crate::bundled_millie_models(&prompt.text);
     let slugs: Vec<&str> = models.iter().map(|m| m.slug.as_str()).collect();
-    assert_eq!(slugs, vec!["millie-35B-A3B-7GB", "millie-35B-A3B-9GB", "millie-35B-A3B-11GB"]);
+    assert_eq!(
+        slugs,
+        vec![
+            "millie-35B-A3B-7GB",
+            "millie-35B-A3B-9GB",
+            "millie-35B-A3B-11GB",
+            "millie-2-q3",
+            "millie-2-ternary",
+        ]
+    );
     for m in &models {
         let hay = format!(
             "{} {} {:?} {:?}",

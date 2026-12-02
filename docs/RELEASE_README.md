@@ -5,6 +5,23 @@ through the installer, run millie from a terminal in your project. After manual
 extraction, you can run ./bin/millie from the extracted bundle directory, or add
 its bin directory to PATH and run millie from your project.
 
+## Run Millie 2
+
+Install the CLI bundle and Python 3.9 or newer. Millie 2 runs on Apple Silicon with macOS 26 or newer, and on Linux x86-64 with a Vulkan GPU supporting 32-lane subgroups. The bundled Millie 2 Linux server needs glibc 2.34+ and libstdc++ with GLIBCXX_3.4.30 (for example, Ubuntu 22.04 with current updates or Debian 12). The CLI starts the bundled [Millie Runtime 0.2.0](https://github.com/llmsforall/millie-runtime/releases/tag/v0.2.0) server for your session.
+
+Download the complete [Q3](https://huggingface.co/llmsforall/Millie-2-Q3) or [Ternary](https://huggingface.co/llmsforall/Millie-2-Ternary) directory, including the matching MTP head. For example, with the Hugging Face CLI installed:
+
+```sh
+hf download llmsforall/Millie-2-Q3 --local-dir "$HOME/.millie/models/millie-2-q3"
+millie --model millie-2-q3
+```
+
+For Ternary, substitute `llmsforall/Millie-2-Ternary` and `millie-2-ternary`. If you already have the model elsewhere, point to its GGUF in place:
+
+```sh
+millie --model millie-2-q3 --llama-model-path "/path/to/Millie-2-Q3/Millie-2-Q3.gguf"
+```
+
 Start: millie
 Choose a model: millie --model select
 Resume: millie resume

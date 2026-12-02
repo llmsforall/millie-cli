@@ -3,13 +3,14 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd -P)
 ROOT=$(cd "$SCRIPT_DIR/../.." && pwd -P)
 if [ "${1:-}" = --help ]; then
-    echo "Usage: JOBS=8 VERSION=0.1.1 bash scripts/release/build-macos.sh"
+    echo "Usage: JOBS=8 VERSION=0.2.0 bash scripts/release/build-macos.sh"
     echo "Uses a sibling llama.cpp checkout; override RUNTIME_SOURCE if needed."
+    echo "Set MILLIE_RUNTIME_DIR to the extracted macOS Millie Runtime 0.2.0 package."
     echo "Outputs: .release-build/ and dist/ (unsigned). See docs/release-builds.md."
     exit 0
 fi
 if [ "$#" -ne 0 ]; then echo "Unknown argument; use --help" >&2; exit 2; fi
-VERSION=${VERSION:-0.1.1}
+VERSION=${VERSION:-0.2.0}
 JOBS=${JOBS:-8}
 PROFILE=${PROFILE:-fastrel}
 MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-12.0}
@@ -19,6 +20,7 @@ RUNTIME_BUILD=${RUNTIME_BUILD:-$ROOT/.release-build/runtime}
 CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/.release-build/cargo}
 OUT=${OUT:-$ROOT/dist}
 export CARGO_TARGET_DIR MACOSX_DEPLOYMENT_TARGET
+: "${MILLIE_RUNTIME_DIR:?Set MILLIE_RUNTIME_DIR to the extracted Millie Runtime macOS package}"
 test "$(uname -s)" = Darwin
 test "$(uname -m)" = arm64
 test -f "$RUNTIME_SOURCE/CMakeLists.txt" || { echo "Set RUNTIME_SOURCE to the Millie llama.cpp checkout" >&2; exit 1; }
@@ -82,6 +84,7 @@ export OPENSSL_DIR="$MILLIE_OPENSSL_BUILD/install/usr/local"
 mkdir -p "$DEST/bin"
 cp "$RUNTIME_BUILD/bin/llama-server" "$DEST/bin/"
 cp "$CARGO_TARGET_DIR/$PROFILE/millie" "$DEST/bin/"
+bash "$SCRIPT_DIR/stage-runtime.sh" "$MILLIE_RUNTIME_DIR" "$DEST"
 # Remove debug records before testing and signing the final executables.
 strip -S "$DEST/bin/millie" "$DEST/bin/llama-server"
 cp "$CLI_SOURCE/codex-rs/models-manager/millie-models.json" "$DEST/bin/"
